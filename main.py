@@ -26,7 +26,7 @@ def run(uid, file_id, token, name):
         busy.discard(uid)
 
 def ask_token(uid, file_id):
-    if count(uid) >= MAX_BOTS or uid in busy:
+    if (uid != OWNER and count(uid) >= MAX_BOTS) or uid in busy:
         return tg.send(uid, "وصلت الحد المسموح، أو عندك نشر شغال.")
     state[uid] = ("token", file_id)
     tg.send(uid, "أرسل توكن بوتك من @BotFather")
@@ -104,7 +104,7 @@ def on_message(uid, m):
             name = tg.call("getMe", token=text)["username"]
         except Exception:
             return tg.send(uid, "التوكن غلط، أرسله مرة ثانية.")
-        if text == tg.TOKEN or count(uid) >= MAX_BOTS or uid in busy:
+        if text == tg.TOKEN or (uid != OWNER and count(uid) >= MAX_BOTS) or uid in busy:
             return tg.send(uid, "ما يصير.")
         state.pop(uid)
         busy.add(uid)

@@ -14,6 +14,15 @@ def gql(query, **variables):
         raise RuntimeError(out["errors"][0].get("message", "Railway error"))
     return out["data"]
 
+def workspace_id():
+    wid = os.environ.get("RAILWAY_WORKSPACE_ID", "").strip()
+    if wid:
+        return wid
+    found = gql("query{me{workspaces{id name}}}")["me"]["workspaces"]
+    if not found:
+        raise RuntimeError("ماكو workspace بهذا التوكن")
+    return found[0]["id"]
+
 def safe_extract(zpath, dest):
     """Extracts without running anything; returns the project root."""
     with zipfile.ZipFile(zpath) as z:
@@ -49,8 +58,7 @@ def deploy(file_id, bot_token, owner_id, name):
         tg.download(file_id, tmp + "/a.zip")
         root = safe_extract(tmp + "/a.zip", tmp + "/src")
         inp = {"name": name}
-        if os.environ.get("RAILWAY_WORKSPACE_ID"):
-            inp["workspaceId"] = os.environ["RAILWAY_WORKSPACE_ID"]
+        inp["workspaceId"] = workspace_id()
         p = gql("mutation($input:ProjectCreateInput!){projectCreate(input:$input)"
                 "{id environments{edges{node{id}}}}}", input=inp)["projectCreate"]
         try:
@@ -62,6 +70,8 @@ def deploy(file_id, bot_token, owner_id, name):
             gql("mutation($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}",
                 input={"projectId": pid, "environmentId": env, "serviceId": sid,
                        "variables": values, "skipDeploys": True})
+            gql("mutation($input:VolumeCreateInput!){volumeCreate(input:$input){id}}",
+                input={"projectId": pid, "environmentId": env, "serviceId": sid, "mountPath": "/data"})
             ptoken = gql("mutation($input:ProjectTokenCreateInput!){projectTokenCreate(input:$input)}",
                          input={"projectId": pid, "environmentId": env, "name": "up"})["projectTokenCreate"]
             # The CLI gets only this project's token, never the main bot's secrets.

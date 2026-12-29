@@ -1,4 +1,4 @@
-import json, os, urllib.request
+import json, os, time, urllib.error, urllib.request
 
 TOKEN = os.environ.get("BOT_TOKEN", "")
 
@@ -6,8 +6,17 @@ def call(method, token=None, **data):
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{token or TOKEN}/{method}",
         json.dumps(data).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=70) as r:
-        return json.load(r)["result"]
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=70) as r:
+                return json.load(r)["result"]
+        except urllib.error.HTTPError:
+            raise
+        except OSError:
+            # dropped connection: wait and try again
+            if attempt == 3:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 def send(chat, text, rows=None):
     extra = {}
