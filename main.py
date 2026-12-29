@@ -1,5 +1,5 @@
 import os, threading, time, traceback
-import deploy, store, tg
+import deploy, engine, store, tg
 
 OWNER = int(os.environ.get("OWNER_ID", "0"))
 MAX_BOTS = int(os.environ.get("MAX_BOTS", "1"))
@@ -13,7 +13,7 @@ def menu(uid):
     tg.send(uid, "اختر:", rows)
 
 def count(uid):
-    return sum(b["user"] == uid for b in db["bots"].values())
+    return sum(b["user"] == uid and "project" in b for b in db["bots"].values())
 
 def run(uid, file_id, token, name):
     try:
@@ -36,7 +36,8 @@ def on_button(uid, data):
     kind, _, key = data.partition(":")
     owner = uid == OWNER
     if kind == "tpl" and key in db["templates"]:
-        ask_token(uid, db["templates"][key]["file"])
+        state[uid] = ("ttoken", key)
+        tg.send(uid, "أرسل توكن بوتك من @BotFather")
     elif kind == "own":
         state[uid] = ("zip", None)
         tg.send(uid, "قم بإرسال بوتك: ملف ZIP (أقل من 20MB)")
@@ -44,7 +45,8 @@ def on_button(uid, data):
         rows = [("🗑 حذف " + b["name"], "del:" + k) for k, b in db["bots"].items() if b["user"] == uid]
         tg.send(uid, "بوتاتك:" if rows else "ما عندك بوتات.", rows)
     elif kind == "del" and key in db["bots"] and (owner or db["bots"][key]["user"] == uid):
-        deploy.delete(db["bots"][key]["project"])
+        b = db["bots"][key]
+        engine.stop(key) if "tpl" in b else deploy.delete(b["project"])
         del db["bots"][key]
         store.save()
         tg.send(uid, "تم الحذف.")
@@ -87,9 +89,16 @@ def on_message(uid, m):
         if not doc.get("file_name", "").lower().endswith(".zip") or doc.get("file_size", 0) > 20_000_000:
             return tg.send(uid, "لازم ملف ZIP أقل من 20MB")
         deploy.check_zip(doc["file_id"])
+        if step == "template":
+            tid = store.add("templates", {"name": value, "file": doc["file_id"]})
+            try:
+                engine.install(tid, doc["file_id"])
+            except Exception:
+                del db["templates"][tid]
+                store.save()
+                raise
         state.pop(uid)
         if step == "template":
-            store.add("templates", {"name": value, "file": doc["file_id"]})
             tg.send(uid, "✅ انحفظ القالب.")
         elif uid == OWNER:
             ask_token(uid, doc["file_id"])
@@ -110,6 +119,19 @@ def on_message(uid, m):
         busy.add(uid)
         tg.send(uid, "⏳ دا أنشر البوت، انتظر دقايق...")
         threading.Thread(target=run, args=(uid, value, text, name), daemon=True).start()
+    elif step == "ttoken" and text and value in db["templates"]:
+        tg.call("deleteMessage", chat_id=uid, message_id=m["message_id"])
+        try:
+            name = tg.call("getMe", token=text)["username"]
+        except Exception:
+            return tg.send(uid, "التوكن غلط، أرسله مرة ثانية.")
+        if text == tg.TOKEN or any(b.get("token") == text for b in db["bots"].values()):
+            return tg.send(uid, "هذا التوكن مستخدم.")
+        engine.install(value, db["templates"][value]["file"])
+        state.pop(uid)
+        key = store.add("bots", {"user": uid, "name": name, "tpl": value, "token": text})
+        engine.start(key, value, text, uid)
+        tg.send(uid, f"✅ بوتك @{name} يعمل الآن.")
     else:
         menu(uid)
 
@@ -135,6 +157,7 @@ def main():
     for k in ("BOT_TOKEN", "OWNER_ID", "RAILWAY_API_TOKEN"):
         if not os.environ.get(k):
             raise SystemExit("Missing variable: " + k)
+    engine.start_all()
     offset = 0
     while True:
         try:
