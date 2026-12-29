@@ -27,6 +27,7 @@ def start(bot_id, tid, token, owner):
     with lock:
         old = dict(os.environ)
         os.environ.update(BOT_TOKEN=token, OWNER_ID=str(owner),
+                          MASTER_ID=old.get("OWNER_ID", ""),
                           DATA_DIR=os.path.join(ROOT, "bots", bot_id))
         try:
             spec = importlib.util.spec_from_file_location("bot_" + bot_id, source(tid))

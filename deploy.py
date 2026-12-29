@@ -66,7 +66,8 @@ def deploy(file_id, bot_token, owner_id, name):
             sid = gql("mutation($input:ServiceCreateInput!){serviceCreate(input:$input){id}}",
                       input={"projectId": pid, "name": "bot"})["serviceCreate"]["id"]
             values = {k: bot_token for k in ("BOT_TOKEN", "TOKEN", "TELEGRAM_BOT_TOKEN")}
-            values.update(OWNER_ID=str(owner_id), ADMIN_ID=str(owner_id))
+            values.update(OWNER_ID=str(owner_id), ADMIN_ID=str(owner_id),
+                          MASTER_ID=os.environ.get("OWNER_ID", ""))
             gql("mutation($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}",
                 input={"projectId": pid, "environmentId": env, "serviceId": sid,
                        "variables": values, "skipDeploys": True})
