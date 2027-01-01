@@ -2,7 +2,7 @@ import json, os, threading
 
 PATH = os.path.join(os.environ.get("DATA_DIR", "/data"), "data.json")
 lock = threading.RLock()
-db = {"templates": {}, "bots": {}, "pending": {}, "seq": 0}
+db = {"bots": {}, "seq": 0, "points": {}, "pay": {}, "receipts": {}, "charges": []}
 if os.path.exists(PATH):
     with open(PATH, encoding="utf-8") as f:
         db.update(json.load(f))

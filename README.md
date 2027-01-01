@@ -5,9 +5,11 @@
    - OWNER_ID : الآيدي مالتك
    - RAILWAY_API_TOKEN : من railway.com/account/tokens
    - RAILWAY_WORKSPACE_ID : آيدي الـworkspace (إذا طلع خطأ workspace)
-   - MAX_BOTS : حد البوتات لكل عضو (افتراضي 1)
+   - MAX_BOTS : حد البوتات العاملة لكل عضو (افتراضي 5)
+   - OWNER_LINK : رابطك، مثل https://t.me/username (لزر التواصل)
 3. أضف Volume للخدمة على المسار /data حتى ما تضيع القوالب.
 
 ## شرط ملف البوت (ZIP)
+- يحفظ ملف ذاكرته وبياناته في المجلد DATA_DIR (‏/data) حتى ما تضيع.
 - فيه Dockerfile أو requirements.txt أو package.json، ويحدد أمر التشغيل.
 - يقرأ التوكن من BOT_TOKEN (أو TOKEN) والمالك من OWNER_ID، مو مكتوب داخل الكود.

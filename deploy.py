@@ -52,37 +52,59 @@ def check_zip(file_id):
 def delete(project_id):
     gql("mutation($id:String!){projectDelete(id:$id)}", id=project_id)
 
-def deploy(file_id, bot_token, owner_id, name):
-    """One isolated Railway project per bot."""
+def up(file_id, project, env, service):
+    """Uploads and builds the code. Also used on renewal: the project and its volume are kept."""
     with tempfile.TemporaryDirectory() as tmp:
         tg.download(file_id, tmp + "/a.zip")
         root = safe_extract(tmp + "/a.zip", tmp + "/src")
-        inp = {"name": name}
-        inp["workspaceId"] = workspace_id()
-        p = gql("mutation($input:ProjectCreateInput!){projectCreate(input:$input)"
-                "{id environments{edges{node{id}}}}}", input=inp)["projectCreate"]
-        try:
-            pid, env = p["id"], p["environments"]["edges"][0]["node"]["id"]
-            sid = gql("mutation($input:ServiceCreateInput!){serviceCreate(input:$input){id}}",
-                      input={"projectId": pid, "name": "bot"})["serviceCreate"]["id"]
-            values = {k: bot_token for k in ("BOT_TOKEN", "TOKEN", "TELEGRAM_BOT_TOKEN")}
-            values.update(OWNER_ID=str(owner_id), ADMIN_ID=str(owner_id),
-                          MASTER_ID=os.environ.get("OWNER_ID", ""))
-            gql("mutation($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}",
-                input={"projectId": pid, "environmentId": env, "serviceId": sid,
-                       "variables": values, "skipDeploys": True})
-            gql("mutation($input:VolumeCreateInput!){volumeCreate(input:$input){id}}",
-                input={"projectId": pid, "environmentId": env, "serviceId": sid, "mountPath": "/data"})
-            ptoken = gql("mutation($input:ProjectTokenCreateInput!){projectTokenCreate(input:$input)}",
-                         input={"projectId": pid, "environmentId": env, "name": "up"})["projectTokenCreate"]
-            # The CLI gets only this project's token, never the main bot's secrets.
-            clean = {"PATH": os.environ["PATH"], "HOME": tmp, "RAILWAY_TOKEN": ptoken}
-            r = subprocess.run(["railway", "up", "--ci", "--project", pid, "--service", sid,
-                                "--environment", env], cwd=root, env=clean,
-                               capture_output=True, text=True, timeout=900)
-            if r.returncode:
-                raise RuntimeError("فشل البناء:\n" + (r.stdout + r.stderr)[-700:])
-            return pid
-        except Exception:
-            delete(p["id"])
-            raise
+        ptoken = gql("mutation($input:ProjectTokenCreateInput!){projectTokenCreate(input:$input)}",
+                     input={"projectId": project, "environmentId": env, "name": "up"})["projectTokenCreate"]
+        # The CLI gets only this project's token, never the main bot's secrets.
+        clean = {"PATH": os.environ["PATH"], "HOME": tmp, "RAILWAY_TOKEN": ptoken}
+        r = subprocess.run(["railway", "up", "--ci", "--project", project, "--service", service,
+                            "--environment", env], cwd=root, env=clean,
+                           capture_output=True, text=True, timeout=900)
+        if r.returncode:
+            raise RuntimeError("فشل البناء:\n" + (r.stdout + r.stderr)[-700:])
+
+def deploy(file_id, bot_token, owner_id, name):
+    """One isolated Railway project per bot."""
+    p = gql("mutation($input:ProjectCreateInput!){projectCreate(input:$input)"
+            "{id environments{edges{node{id}}}}}",
+            input={"name": name, "workspaceId": workspace_id()})["projectCreate"]
+    try:
+        pid, env = p["id"], p["environments"]["edges"][0]["node"]["id"]
+        sid = gql("mutation($input:ServiceCreateInput!){serviceCreate(input:$input){id}}",
+                  input={"projectId": pid, "name": "bot"})["serviceCreate"]["id"]
+        values = {k: bot_token for k in ("BOT_TOKEN", "TOKEN", "TELEGRAM_BOT_TOKEN")}
+        values.update(OWNER_ID=str(owner_id), ADMIN_ID=str(owner_id), DATA_DIR="/data",
+                      MASTER_ID=os.environ.get("OWNER_ID", ""))
+        gql("mutation($input:VariableCollectionUpsertInput!){variableCollectionUpsert(input:$input)}",
+            input={"projectId": pid, "environmentId": env, "serviceId": sid,
+                   "variables": values, "skipDeploys": True})
+        gql("mutation($input:VolumeCreateInput!){volumeCreate(input:$input){id}}",
+            input={"projectId": pid, "environmentId": env, "serviceId": sid, "mountPath": "/data"})
+        up(file_id, pid, env, sid)
+        return {"project": pid, "env": env, "service": sid}
+    except Exception:
+        delete(p["id"])
+        raise
+
+# Railway list prices: CPU and RAM per minute, egress per GB, volume per GB-minute.
+RATES = {"CPU_USAGE": 0.000463, "MEMORY_USAGE_GB": 0.000231,
+         "NETWORK_TX_GB": 0.05, "DISK_USAGE_GB": 0.000003472}
+
+def cost(project, since, until):
+    """Dollars this project used between two ISO times."""
+    rows = gql("query($p:String!,$s:DateTime!,$e:DateTime!){usage(projectId:$p,startDate:$s,endDate:$e,"
+               "includeDeleted:true,measurements:[%s]){measurement value}}" % ",".join(RATES),
+               p=project, s=since, e=until)["usage"]
+    return sum(r["value"] * RATES.get(r["measurement"], 0) for r in rows)
+
+def stop(project, env, service):
+    """Removes running deployments. The volume (bot memory) stays."""
+    found = gql("query($i:DeploymentListInput!){deployments(input:$i){edges{node{id status}}}}",
+                i={"projectId": project, "environmentId": env, "serviceId": service})
+    for e in found["deployments"]["edges"]:
+        if e["node"]["status"] not in ("REMOVED", "REMOVING"):
+            gql("mutation($id:String!){deploymentRemove(id:$id)}", id=e["node"]["id"])

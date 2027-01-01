@@ -21,7 +21,7 @@ def call(method, token=None, **data):
 def send(chat, text, rows=None):
     extra = {}
     if rows:
-        extra["reply_markup"] = {"inline_keyboard": [[{"text": t, "callback_data": d}] for t, d in rows]}
+        extra["reply_markup"] = {"inline_keyboard": [[{"text": t, ("url" if d.startswith("https://") else "callback_data"): d}] for t, d in rows]}
     return call("sendMessage", chat_id=chat, text=text, **extra)
 
 def download(file_id, dest):
